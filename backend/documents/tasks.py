@@ -1,6 +1,7 @@
 from celery import shared_task
 from pypdf import PdfReader
 
+from .embeddings import embed_texts
 from .chunking import split_text
 from .models import Chunk, Document
 
@@ -24,13 +25,23 @@ def process_document(document_id):
         pieces = split_text(text)
         if not pieces:
             raise ValueError("No text could be extracted from this file.")
+        vectors = embed_texts(pieces)
         document.chunks.all().delete()
+
         Chunk.objects.bulk_create(
-            Chunk(document=document, organization=document.organization, index=i, content=piece)
-            for i, piece in enumerate(pieces)
+            Chunk(
+                document=document,
+                organization=document.organization,
+                index=i,
+                content=piece,
+                embedding=vector,
+            )
+            for i, (piece, vector) in enumerate(zip(pieces, vectors))
         )
-        document.status = Document.Status.READY
+
+        document.Status = document.Status.READY
         document.error = ""
+
     except Exception as exc:
         document.status = Document.Status.FAILED
         document.error = str(exc)
